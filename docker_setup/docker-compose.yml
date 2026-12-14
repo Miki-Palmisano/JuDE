@@ -1,6 +1,6 @@
 services:
 
-  to_juries:
+  jude:
     build:
       context: ..
       dockerfile: docker_setup/Dockerfile

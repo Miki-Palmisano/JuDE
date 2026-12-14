@@ -22,7 +22,7 @@ from .prompt import Prompt
 from .judje import Provider
 
 # Package logger: the caller decides level and output (e.g. logging.basicConfig(level=logging.INFO)).
-log = logging.getLogger("to_juries")
+log = logging.getLogger("jude")
 
 
 # =============================================================================

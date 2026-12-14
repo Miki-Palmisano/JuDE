@@ -1,20 +1,37 @@
-import to_juries as tj
+import JuDE as jd
 
 # Forma la Giuria
 judges = [
-    tj.AzureOpenAI(deployment="gpt-6-astra", temperature=None)
+    jd.AzureOpenAI(deployment="gpt-6-astra", temperature=None)
 ]
 
 # Definisci il prompt
-prompt = tj.Prompt.default()
+prompt = jd.Prompt.default()
 
 # Inizializzi le coppie
-#data = tj.PairDataset.from_json("config.json")
-data = tj.PairDataset.from_json("../data/pair.json")
+#data = jd.PairDataset.from_json("config.json")
+data = jd.PairDataset.from_json("../data/pair.json")
 
 # Imposta la giuria con i parametri
-juries = tj.Evaluator(judges, prompt, labels=("PRE", "POST"), orders=("AB", "BA"), reps=1)
+juries = jd.Evaluator(judges, prompt, labels=("PRE", "POST"), orders=("AB", "BA"), reps=1)
 
 # Avvia la valutazione
-run = juries.evaluate(data, out_dir="results", force=True) # crea la cartella con i JSON, token richiesti
+run = juries.evaluate(data, out_dir="results") # crea la cartella con i JSON, token richiesti
 res = run.stats() # opzionale: restituisce dettagli statistici sulle valutazioni, no token richiesti
+
+
+#X Misura aggregata per il giudizio
+# --> JuDE Score (JS) = 1 + 9 * (temp1)
+# --> temp1 = (s1 * s2 * s3)^(1/3)
+# --> s1 = 1 − 2^(−dz / h1) where --- h1 = 0.5
+# --> s2 = 1 − 2^(−(−log_10 sign_p) / h2) --- h2 = 1,301
+# --> s3 = 1 − 2^(−mean_gain / h3) --- h3 = 0,5
+
+#X Togliere Overall
+#X Coerenza tra ripetizioni
+#X Togliere leakage
+
+
+#O Migliorare report.md generato
+#O Aggiungere altre classi per chiamate LLM
+#O Adattare la possibilità di inserire prompt di valutazione a scelta con relativi criteri
