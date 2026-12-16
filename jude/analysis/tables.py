@@ -67,7 +67,7 @@ def to_frames(
                language, mean, overall), with the columns of the job, ``position``, ``system``,
                ``dimension`` and ``score`` (NaN if the dimension is null);
              - flags: one row per report and call, with ``major_contradictions``,
-               ``temporal_leakage``, ``better_overall`` and ``better_temporal_analysis``
+             ``better_overall`` and ``better_temporal_analysis``
     """
     # srows -> rows of the scores table, frows -> rows of the flags table.
     srows, frows = [], []
@@ -100,8 +100,7 @@ def to_frames(
             for k, x in values.items():
                 srows.append({**base, "dimension": DIM_LABEL[k], "score": x})
 
-            frows.append({**base, "major_contradictions": sc.major_contradictions,
-                          "temporal_leakage": sc.temporal_leakage})
+            frows.append({**base, "major_contradictions": sc.major_contradictions})
 
         # --- Final verdict of the call ---------------------------------------
         # `comparison` may be missing or null: fall back to an empty dict.

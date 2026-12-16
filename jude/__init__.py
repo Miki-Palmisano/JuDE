@@ -12,8 +12,8 @@ from .config import ConfigError
 from .dataset import Pair, PairDataset
 from .evaluator import Evaluator, Run
 from .prompt import Prompt
-from .judje import AzureOpenAI, Gemini, LLMResponse, Provider, ProviderError
+from .judje import AzureOpenAI, Gemini, LLMResponse, Provider, ProviderError, HuggingFace, Generic
 
 __version__ = "0.3.0"
-__all__ = ["Evaluator", "Run", "PairDataset", "Pair", "Prompt", "AzureOpenAI", "Gemini",
+__all__ = ["Evaluator", "Run", "PairDataset", "Pair", "Prompt", "AzureOpenAI", "Gemini", "HuggingFace", "Generic",
            "Provider", "LLMResponse", "ProviderError", "ConfigError", "analyze"]

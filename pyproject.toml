@@ -17,11 +17,12 @@ dependencies = [
     "python-dotenv>=1.0",
     "openai>=1.40",
     "google-genai>=1.0",
+    "huggingface_hub>=2.7.0",
 ]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["JuDE*"]
+include = ["jude*"]
 
 [tool.setuptools.package-data]
-JuDE = ["prompts/*.md"]
+jude = ["prompts/*.md"]

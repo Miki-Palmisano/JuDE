@@ -134,8 +134,7 @@ def _flags(flags: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFram
     #   - major_contradictions: total major contradictions flagged
     # Missing leakage flags are excluded from the denominator.
     summ = (flags.groupby(["judge", "system"])
-            .agg(n_reports=("pair_id", "size"), major_contradictions=("major_contradictions", "sum"),
-                 leakage_pct=("temporal_leakage", lambda s: 100 * s.dropna().astype(float).mean()))
+            .agg(n_reports=("pair_id", "size"), major_contradictions=("major_contradictions", "sum"))
             .reset_index())
 
     # Use one row per call and keep missing votes distinct from an explicit "N/A".

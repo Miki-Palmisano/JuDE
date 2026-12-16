@@ -181,7 +181,7 @@ def run_job(
         cfg: RunConfig,
         out_dir: Path,
         force: bool
-) -> str:
+) -> dict:
     """
     Execute one call and save its JSON. If a valid result with the same cache key already exists
     it is reused. Otherwise the judge is called, up to ``max_retries`` times: when the reply cannot
@@ -197,6 +197,9 @@ def run_job(
     :raises OSError: if the result cannot be written to disk
     """
     path = job.path(out_dir)
+
+    t0 = time.monotonic()
+
     prompt = job.rendered()
     h = job.hash(prompt)
 
@@ -207,8 +210,7 @@ def run_job(
         try:
             old = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(old, dict) and old.get("cache_key") == h and not old.get("error"):
-                print(f"INFO: Pair {job.pair.pair_id} in order {job.order} already analyzed!, skipping...")
-                return "cached"
+                return {"status": "cached", "usage": {}, "tries": 0, "error": None, "seconds": 0.0}
         except (OSError, ValueError):
             pass
 
@@ -227,7 +229,7 @@ def run_job(
             resp = job.judge.complete(prompt + note)
             last_text = resp.text
             verdict = extract_verdict(resp.text)
-            print(f"INFO: Pair {job.pair.pair_id} in order {job.order} done!")
+            log.info(f"INFO: Pair {job.pair.pair_id} in order {job.order} done!")
         except ConfigError:
             # Configuration problems (e.g. missing API key) would fail on every call:
             # propagate immediately instead of retrying.
@@ -251,14 +253,63 @@ def run_job(
             # mistaken for a network error and causing new (paid) calls to the model.
             record.update(raw_text=resp.text, verdict=verdict.model_dump(), usage=resp.usage, error=None)
             _write(path, record)
-            return "ok"
+            return {"status": "ok", "usage": resp.usage, "tries": attempt + 1, "error": None,
+                "seconds": time.monotonic() - t0}
 
     # All attempts failed: save the error (and the last reply), so the call is visible
     # and retried on the next run.
     record.update(error=f"failed after {cfg.max_retries} attempts: {last}", raw_text=last_text)
     _write(path, record)
-    return "error"
+    return {"status": "error", "usage": {}, "tries": cfg.max_retries, "error": " ".join(str(last).split()),
+        "seconds": time.monotonic() - t0}
 
+
+def _fmt_time(sec: float) -> str:
+    m, s = divmod(int(sec), 60)
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}m" if h else f"{m}m{s:02d}s"
+
+
+def _tally(stats: dict, judge: str, res: dict) -> None:
+    """Accumulate per-judge counts, time and tokens for the final summary."""
+    s = stats.setdefault(judge, {"ok": 0, "cached": 0, "error": 0, "secs": 0.0, "in": 0, "out": 0, "think": 0})
+    s[res["status"]] += 1
+    if res["status"] == "ok":
+        u = res["usage"]
+        s["secs"] += res["seconds"]
+        s["in"] += u.get("input_tokens") or 0
+        s["out"] += u.get("output_tokens") or 0
+        s["think"] += u.get("thinking_tokens") or 0
+
+
+def _progress_line(i: int, total: int, job: Job, res: dict, counts: dict, elapsed: float) -> str:
+    """One line for a finished call; failed calls get a second line with the error."""
+    u = res["usage"]
+    tok = ""
+    if res["status"] == "ok":
+        tok = f" in {u.get('input_tokens') or 0:,} out {u.get('output_tokens') or 0:,}"
+        if u.get("thinking_tokens"):
+            tok += f" think {u['thinking_tokens']:,}"
+    tries = f" ({res['tries']} tries)" if res["tries"] > 1 else ""
+    done_new = counts["ok"] + counts["error"]
+    eta = f" ETA {_fmt_time(elapsed / done_new * (total - i))}" if done_new and i < total else ""
+    line = (f"[{i:>{len(str(total))}}/{total}] {job.judge.name} {job.pair.pair_id} {job.order} r{job.rep}"
+            f" | {res['status'].upper()} {res['seconds']:.1f}s{tries}{tok}"
+            f" | ok {counts['ok']} cached {counts['cached']} error {counts['error']}"
+            f" | {_fmt_time(elapsed)}{eta}")
+    if res["status"] == "error":
+        line += f"\n    -> {res['error'][:200]}"
+    return line
+
+
+def _summary(stats: dict, counts: dict, elapsed: float) -> None:
+    print(f"\nDone in {_fmt_time(elapsed)}: ok {counts['ok']}, cached {counts['cached']}, "
+          f"error {counts['error']}", flush=True)
+    for name, s in stats.items():
+        avg = s["secs"] / s["ok"] if s["ok"] else 0.0
+        think = f" think {s['think']:,}" if s["think"] else ""
+        print(f"  {name}: ok {s['ok']} cached {s['cached']} error {s['error']} | avg {avg:.1f}s/call"
+              f" | tokens in {s['in']:,} out {s['out']:,}{think}", flush=True)
 
 # =============================================================================
 # 6. RUNNING ALL THE CALLS
@@ -297,6 +348,11 @@ def run_all(
     _check_paths(jobs, out_dir)
     counts = {"ok": 0, "cached": 0, "error": 0}
 
+    stats: dict = {}
+    t_start = time.monotonic()
+    print(f"Running {len(jobs)} calls ({len(pairs)} pairs x {len(judges)} judges x {len(cfg.orders)} orders "
+          f"x {cfg.reps} reps), concurrency {cfg.concurrency}", flush=True)
+
     # Threads suit this work: the time is spent waiting for the APIs, not computing.
     with ThreadPoolExecutor(max_workers=cfg.concurrency) as pool:
 
@@ -305,18 +361,19 @@ def run_all(
         try:
             # as_completed yields the futures as they finish (not in submission order).
             for i, fut in enumerate(as_completed(futs), 1):
-                status = fut.result()  # ConfigError propagates and aborts the run
-                counts[status] += 1
-                if status == "error":
-                    log.warning("job failed: %s", futs[fut].path(out_dir).name)
-                else:
-                    log.info("progress %d/%d %s", i, len(jobs), counts)
+                res = fut.result()  # ConfigError propagates and aborts the run
+                counts[res["status"]] += 1
+                _tally(stats, futs[fut].judge.name, res)
+                if res["status"] != "cached":
+                    print(_progress_line(i, len(jobs), futs[fut], res, counts, time.monotonic() - t_start),
+                          flush=True)
         except BaseException:
             # on ConfigError (or Ctrl+C) cancel the calls still in the queue; without this,
             # leaving the `with` block would wait for all of them to run (and spend tokens).
             # The calls already running (at most `concurrency`) are allowed to finish.
             pool.shutdown(wait=False, cancel_futures=True)
             raise
+    _summary(stats, counts, time.monotonic() - t_start)
     return counts
 
 
@@ -411,5 +468,6 @@ def _is_config_error(exc: Exception) -> bool:
     :return: True for HTTP 401, 403 and 404
     """
     # openai uses `status_code`, google-genai uses `code`.
-    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    code = (getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            or getattr(getattr(exc, "response", None), "status_code", None))
     return code in (401, 403, 404)

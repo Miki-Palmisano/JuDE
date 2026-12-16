@@ -45,7 +45,6 @@ class ReportScores(BaseModel):
 
     # Flags: number of major contradictions and whether the report uses information after the cutoff.
     major_contradictions: Count | None = None   # FIX: >= 0
-    temporal_leakage: bool | None = None
 
 
 class Comparison(BaseModel):

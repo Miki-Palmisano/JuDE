@@ -1,8 +1,8 @@
-import JuDE as jd
+import jude as jd
 
 # Forma la Giuria
 judges = [
-    jd.AzureOpenAI(deployment="gpt-6-astra", temperature=None)
+    jd.AzureOpenAI(deployment="gpt-6-astra", temperature=None),
 ]
 
 # Definisci il prompt

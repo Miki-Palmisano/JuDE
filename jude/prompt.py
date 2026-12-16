@@ -24,7 +24,7 @@ _PATTERN = re.compile(r"\{(" + "|".join(PLACEHOLDERS) + r")\}")
 # The package holding the default prompt is derived from this module's own package,
 # so renaming the package does not break Prompt.default(). The fallback covers the case
 # where the module is loaded outside its package.
-_PROMPTS_PACKAGE = f"{__package__ or 'JuDE'}.prompts"
+_PROMPTS_PACKAGE = f"{__package__ or 'jude'}.prompts"
 
 
 # =============================================================================
