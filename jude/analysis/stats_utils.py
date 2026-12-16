@@ -10,6 +10,22 @@ from scipy import stats
 # 1. DESCRIPTIVE STATISTICS AND TESTS ON THE GAINS
 # =============================================================================
 
+def jude_score(dz: float, sign_p: float, mean_gain: float, *, discordant: bool = False) -> float:
+    """Signed JuDE Score (−10 to +10). Positive scores favour the second system."""
+    # Discordance sets s2 to zero. All ties have zero gain and no sign-test p-value.
+    if mean_gain == 0 or discordant or sign_p == 1:
+        return 0.0
+    if not np.isfinite(mean_gain) or not 0 <= sign_p <= 1:
+        return np.nan
+
+    h1, h2, h3 = 0.5, 1.301, 0.5
+    s1 = 1 - 2 ** (-abs(dz) / h1)
+    # At p = 0 (underflow of the sign test), s2 reaches its limit of 1.
+    s2 = 1.0 if sign_p == 0 else 1 - 2 ** (np.log10(sign_p) / h2)
+    s3 = 1 - 2 ** (-abs(mean_gain) / h3)
+    return float(10 * np.sign(mean_gain) * np.cbrt(s1 * s2 * s3))
+
+
 def summarize(
         x,
         alpha: float = 0.05
@@ -27,6 +43,8 @@ def summarize(
              ``dz`` effect size, mean / sd;
              ``prob_pos`` share of pairs with gain > 0 (ties count half);
              ``sign_p`` p-value of the two-sided sign test (is the share of positive gains different from 50%?).
+             ``discordant`` whether the mean gain and the majority of wins point in opposite directions;
+             ``jude_score`` signed JuDE Score, zero for discordant gains and NaN with fewer than two pairs.
              The values that cannot be computed are NaN (e.g. ``sd`` and the interval with fewer than 2 pairs).
     """
     # Convert any input (list, Series, array) to a float array and drop NaNs
@@ -38,7 +56,8 @@ def summarize(
     # Start with every statistic set to NaN: whatever cannot be computed
     # (too few pairs) stays NaN, and the dict always has the same keys.
     out = {"n": n, "mean_gain": np.nan, "sd": np.nan, "se": np.nan, "ci_low": np.nan,
-           "ci_high": np.nan, "dz": np.nan, "prob_pos": np.nan, "sign_p": np.nan}
+           "ci_high": np.nan, "dz": np.nan, "prob_pos": np.nan, "sign_p": np.nan,
+           "discordant": False, "jude_score": np.nan}
 
     # No valid pairs: return only n = 0.
     if n == 0:
@@ -50,14 +69,16 @@ def summarize(
 
     # Share of positive gains; ties (gain == 0) count as half a "win",
     # so 0.5 means "no preference" between the two systems.
-    out["prob_pos"] = float(((a > 0).sum() + 0.5 * (a == 0).sum()) / n)  # ties count half
+    wins = int((a > 0).sum())
+    out["prob_pos"] = float((wins + 0.5 * (a == 0).sum()) / n)
+    out["discordant"] = mean * (out["prob_pos"] - 0.5) < 0
 
     # Sign test: ties carry no information about direction and are excluded.
     # Under the null hypothesis, the number of positive gains among the non-zero
     # ones follows a Binomial(nonzero, 0.5); binomtest is two-sided by default.
     nonzero = int((a != 0).sum())
     if nonzero > 0:
-        out["sign_p"] = float(stats.binomtest(int((a > 0).sum()), nonzero, 0.5).pvalue)
+        out["sign_p"] = float(stats.binomtest(wins, nonzero, 0.5).pvalue)
 
     # --- Statistics that need at least 2 pairs -------------------------------
     # With a single pair the sample standard deviation is undefined.
@@ -78,6 +99,9 @@ def summarize(
     # dz (Cohen's d for paired data) = mean / sd; undefined if all gains are equal (sd = 0).
     out.update(sd=sd, se=float(se), ci_low=float(mean - tcrit * se), ci_high=float(mean + tcrit * se),
                dz=mean / sd if sd > 0 else np.nan)
+    # For constant nonzero gains, use the limit s1 = 1 while leaving the reported dz undefined.
+    effect = np.inf if sd == 0 else out["dz"]
+    out["jude_score"] = jude_score(effect, out["sign_p"], mean, discordant=out["discordant"])
     return out
 
 # =============================================================================

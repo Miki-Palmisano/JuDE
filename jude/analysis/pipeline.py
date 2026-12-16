@@ -166,7 +166,7 @@ def analyze(
     :return: dict of DataFrames:
              ``scores`` (per pair, judge or jury, label: mean, overall, temporal),
              ``summary`` (mean and overall averaged over pairs),
-             ``gain_stats`` (statistics of the gain per judge and dimension; the jury also has the
+             ``gain_stats`` (gain statistics, discordance and JuDE Score per judge and dimension; the jury also has the
              bootstrap interval ``ci_low_boot`` / ``ci_high_boot``),
              ``agreement`` (agreement between judges),
              ``flags`` (contradictions and leakage), ``votes`` (``better_overall`` counts),
@@ -239,8 +239,7 @@ def analyze(
         # which is the main result; for individual judges it stays NaN.
         lo, hi = bootstrap_ci(g["gain"], cfg.bootstrap, cfg.alpha, cfg.seed) if j == JURY else (np.nan, np.nan)
 
-        # `summarize` returns a dict (n, mean_gain, sd, se, ci_low, ci_high,
-        # dz, prob_pos, sign_p) that is unpacked into the row with **.
+        # Compute the JuDE Score from each group's gains, including the jury's own gains.
         rows.append({"judge": j, "dimension": dim, **summarize(g["gain"], cfg.alpha),
                      "ci_low_boot": lo, "ci_high_boot": hi})
     gain_stats = pd.DataFrame(rows)
@@ -307,9 +306,13 @@ def analyze(
         # Section 2: gain statistics, with a legend for the columns
         + f"\n## Gain per pair ({second} - {first})\n\n"
         + _md(gain_stats[["judge", "dimension", "n", "mean_gain", "sd", "se", "ci_low", "ci_high",
-                          "dz", "prob_pos", "sign_p", "ci_low_boot", "ci_high_boot"]])
+                          "dz", "prob_pos", "sign_p", "discordant", "jude_score", "ci_low_boot", "ci_high_boot"]])
         + "\nci = t interval of the mean gain; ci_*_boot = percentile bootstrap over pairs (jury only); "
-        "dz = mean/sd; prob_pos = share of pairs with gain > 0; sign_p = sign-test p-value.\n\n"
+        "dz = mean/sd; prob_pos = share of wins (ties count half); sign_p = two-sided sign-test p-value.\n"
+        f"\n`jude_score` (JuDE Score, −10 to +10) favours {second} when positive and {first} when negative. "
+        "`discordant` is True when the mean gain and the majority of wins favour opposite systems. "
+        "The score is zero in that case, when mean_gain is zero or when sign_p is 1. "
+        "It requires at least two valid pairs.\n\n"
           
         # Section 3: agreement between judges (or a message if there is not enough data)
         "## Agreement between judges (gain per pair)\n\n"

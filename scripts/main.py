@@ -20,12 +20,12 @@ run = juries.evaluate(data, out_dir="results") # crea la cartella con i JSON, to
 res = run.stats() # opzionale: restituisce dettagli statistici sulle valutazioni, no token richiesti
 
 
-#X Misura aggregata per il giudizio
-# --> JuDE Score (JS) = 1 + 9 * (temp1)
-# --> temp1 = (s1 * s2 * s3)^(1/3)
-# --> s1 = 1 − 2^(−dz / h1) where --- h1 = 0.5
-# --> s2 = 1 − 2^(−(−log_10 sign_p) / h2) --- h2 = 1,301
-# --> s3 = 1 − 2^(−mean_gain / h3) --- h3 = 0,5
+# JuDE Score bidirezionale in res["gain_stats"] (almeno due coppie valide)
+# JS = 10 * sign(mean_gain) * (s1 * s2 * s3)^(1/3)
+# s1 = 1 − 2^(−|dz| / 0.5)
+# s2 = 1 − 2^(log10(sign_p) / 1.301)
+# s3 = 1 − 2^(−|mean_gain| / 0.5)
+# Se mean_gain * (prob_pos − 0.5) < 0, discordant è True e s2 vale 0.
 
 #X Togliere Overall
 #X Coerenza tra ripetizioni
