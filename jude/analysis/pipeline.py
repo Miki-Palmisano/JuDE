@@ -183,8 +183,8 @@ def analyze(
     :return: dict of DataFrames:
              ``scores`` (per pair, judge or jury and label, one column per gain dimension),
              ``summary`` (number of pairs and average of the per-pair means),
-             ``gain_stats`` (gain statistics, discordance and JuDE Score per judge and dimension; the jury also has the
-             bootstrap interval ``ci_low_boot`` / ``ci_high_boot``),
+             ``gain_stats`` (gain statistics and JuDE Score per judge and dimension, with jury bootstrap
+             intervals for the mean gain and JuDE Score),
              ``repeatability`` (valid group count, mean GMD, h and RS per judge, system and dimension),
              ``agreement`` (agreement between judges),
              ``flags`` (contradictions and leakage), ``votes`` (``better_overall`` counts),
@@ -260,13 +260,16 @@ def analyze(
     # ---------------------------------------------------------------------
     rows = []
     for (j, dim), g in gains.groupby(["judge", "dimension"]):
-        # The (expensive) bootstrap interval is computed for the jury only,
-        # which is the main result; for individual judges it stays NaN.
-        lo, hi = bootstrap_ci(g["gain"], cfg.bootstrap, cfg.alpha, cfg.seed) if j == JURY else (np.nan, np.nan)
+        # Both intervals use the same resampled pairs, for the jury only.
+        lo = hi = js_lo = js_hi = np.nan
+        if j == JURY:
+            lo, hi, js_lo, js_hi = bootstrap_ci(g["gain"], cfg.bootstrap, cfg.alpha, cfg.seed,
+                                                include_jude=True)
 
         # Compute the JuDE Score from each group's gains, including the jury's own gains.
         rows.append({"judge": j, "dimension": dim, **summarize(g["gain"], cfg.alpha),
-                     "ci_low_boot": lo, "ci_high_boot": hi})
+                     "ci_low_boot": lo, "ci_high_boot": hi,
+                     "js_ci_low_boot": js_lo, "js_ci_high_boot": js_hi})
     gain_stats = pd.DataFrame(rows)
 
     # ---------------------------------------------------------------------
@@ -318,6 +321,13 @@ def analyze(
     # ---------------------------------------------------------------------
     # 5i. Write the Markdown report
     # ---------------------------------------------------------------------
+    # Keep numeric bounds in the CSV and show one compact interval in Markdown.
+    js_interval = f"JS bootstrap {100 * (1 - cfg.alpha):g}%"
+    report_gains = gain_stats.copy()
+    report_gains[js_interval] = [
+        f"[{lo:.2f}, {hi:.2f}]" if pd.notna(lo) else "-"
+        for lo, hi in zip(gain_stats["js_ci_low_boot"], gain_stats["js_ci_high_boot"])
+    ]
     (out / "report.md").write_text(
         # Header with general information about the run
         "# Report\n\n"
@@ -331,10 +341,14 @@ def analyze(
 
         # Section 2: gain statistics, with a legend for the columns
         + f"\n## Gain per pair ({second} - {first})\n\n"
-        + _md(gain_stats[["judge", "dimension", "n", "mean_gain", "sd", "se", "ci_low", "ci_high",
-                          "dz", "prob_pos", "sign_p", "discordant", "jude_score", "ci_low_boot", "ci_high_boot"]])
-        + "\nci = t interval of the mean gain; ci_*_boot = percentile bootstrap over pairs (jury only); "
-        "dz = mean/sd; prob_pos = share of wins (ties count half); sign_p = two-sided sign-test p-value.\n"
+        + _md(report_gains[["judge", "dimension", "n", "mean_gain", "sd", "se", "ci_low", "ci_high",
+                            "dz", "prob_pos", "sign_p", "discordant", "jude_score", js_interval,
+                            "ci_low_boot", "ci_high_boot"]])
+        + "\n`ci_low` and `ci_high` give the t interval for the mean gain. "
+        "`dz` = mean/sd. `prob_pos` counts ties as half a win. `sign_p` is the two-sided sign-test p-value.\n"
+        f"\nFor the jury, {cfg.bootstrap} resamples of report pairs give percentile intervals for "
+        "the mean gain (`ci_low_boot`, `ci_high_boot`) and the JuDE Score (`JS bootstrap`). "
+        "The latter shows how sensitive the score is to the choice of pairs.\n"
         f"\n`jude_score` (JuDE Score, −10 to +10) favours {second} when positive and {first} when negative. "
         "`discordant` is True when the mean gain and the majority of wins favour opposite systems. "
         "The score is zero in that case, when mean_gain is zero or when sign_p is 1. "

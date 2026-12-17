@@ -24,20 +24,20 @@ def gini_mean_difference(x) -> float:
 # 1. DESCRIPTIVE STATISTICS AND TESTS ON THE GAINS
 # =============================================================================
 
-def jude_score(dz: float, sign_p: float, mean_gain: float, *, discordant: bool = False) -> float:
-    """Signed JuDE Score (−10 to +10). Positive scores favour the second system."""
-    # Discordance sets s2 to zero. All ties have zero gain and no sign-test p-value.
-    if mean_gain == 0 or discordant or sign_p == 1:
-        return 0.0
-    if not np.isfinite(mean_gain) or not 0 <= sign_p <= 1:
-        return np.nan
-
+def jude_score(dz, sign_p, mean_gain, *, discordant=False) -> float | np.ndarray:
+    """Signed JuDE Score (−10 to +10) for one sample or a batch of bootstrap samples."""
     h1, h2, h3 = 0.5, 1.301, 0.5
     s1 = 1 - 2 ** (-abs(dz) / h1)
-    # At p = 0 (underflow of the sign test), s2 reaches its limit of 1.
-    s2 = 1.0 if sign_p == 0 else 1 - 2 ** (np.log10(sign_p) / h2)
+    # At p = 0, log10 gives -inf and s2 reaches its limit of 1.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s2 = 1 - 2 ** (np.log10(sign_p) / h2)
     s3 = 1 - 2 ** (-abs(mean_gain) / h3)
-    return float(10 * np.sign(mean_gain) * np.cbrt(s1 * s2 * s3))
+    score = 10 * np.sign(mean_gain) * np.cbrt(s1 * s2 * s3)
+    valid = np.isfinite(mean_gain) & (sign_p >= 0) & (sign_p <= 1)
+    # All ties have zero gain and no sign-test p-value.
+    neutral = (mean_gain == 0) | discordant | (sign_p == 1)
+    score = np.where(neutral, 0.0, np.where(valid, score, np.nan))
+    return score.item() if score.ndim == 0 else score
 
 
 def summarize(
@@ -119,25 +119,42 @@ def summarize(
     return out
 
 # =============================================================================
-# 2. BOOTSTRAP CONFIDENCE INTERVAL
+# 2. BOOTSTRAP CONFIDENCE INTERVALS
 # =============================================================================
+
+def _bootstrap_jude_scores(samples: np.ndarray, means: np.ndarray) -> np.ndarray:
+    """Recompute the full JuDE Score for each row of resampled pair gains."""
+    sd = samples.std(axis=1, ddof=1)
+    effect = np.divide(means, sd, out=np.full_like(means, np.inf), where=sd > 0)
+    wins = (samples > 0).sum(axis=1)
+    losses = (samples < 0).sum(axis=1)
+
+    # At p = 0.5 the exact two-sided sign test is twice the smaller tail.
+    # Exclude ties and cap at 1 when the tails overlap.
+    tail = stats.binom.cdf(np.minimum(wins, losses), wins + losses, 0.5)
+    sign_p = np.minimum(1.0, 2 * tail)
+    discordant = means * (wins - losses) < 0
+    return jude_score(effect, sign_p, means, discordant=discordant)
+
 
 def bootstrap_ci(
         x,
         n_boot: int = 5000,
         alpha: float = 0.05,
-        seed: int = 0
-) -> tuple[float, float]:
+        seed: int = 0,
+        *,
+        include_jude: bool = False
+) -> tuple[float, ...]:
     """
-    Percentile bootstrap interval of the mean gain: the pairs are resampled with replacement
-    ``n_boot`` times, the mean is computed each time, and the interval is given by the
-    ``alpha/2`` and ``1 - alpha/2`` percentiles of those means. It does not assume that the gains
-    are normally distributed. Missing values (NaN) are ignored.
+    Percentile bootstrap intervals over pairs sampled with replacement.
+    The mean gain and optional JuDE Score use the same draws. Missing gains are ignored.
     :param x: gains, one per pair
     :param n_boot: number of resamples
     :param alpha: significance level (0.05 gives a 95% interval)
     :param seed: seed of the random generator, so the result is reproducible
-    :return: ``(lower, upper)`` bounds of the interval; ``(nan, nan)`` with fewer than 2 pairs
+    :param include_jude: also compute the JuDE Score interval
+    :return: lower and upper bounds for the mean, followed by those for the score if requested.
+             All bounds are NaN with fewer than two valid pairs.
     """
     # Same cleaning as in summarize: float array without NaNs.
     a = np.asarray(x, dtype=float)
@@ -145,17 +162,19 @@ def bootstrap_ci(
 
     # With fewer than 2 pairs every resample is identical: the interval is meaningless.
     if len(a) < 2:
-        return float("nan"), float("nan")
+        return (np.nan,) * (4 if include_jude else 2)
 
     # Random generator with a fixed seed -> same interval on every run.
     rng = np.random.default_rng(seed)
 
     # Vectorised resampling: an (n_boot x n) matrix of random indices,
     # each row is one resample with replacement of the n pairs.
-    # The mean of each row gives n_boot bootstrap means.
-    means = a[rng.integers(0, len(a), size=(n_boot, len(a)))].mean(axis=1)
+    samples = a[rng.integers(0, len(a), size=(n_boot, len(a)))]
+    means = samples.mean(axis=1)
+    quantiles = [alpha / 2, 1 - alpha / 2]
+    lo, hi = np.quantile(means, quantiles)
+    if not include_jude:
+        return float(lo), float(hi)
 
-    # The interval bounds are the alpha/2 and 1 - alpha/2 quantiles of the means
-    # (e.g. 2.5th and 97.5th percentiles for a 95% interval).
-    lo, hi = np.quantile(means, [alpha / 2, 1 - alpha / 2])
-    return float(lo), float(hi)
+    js_lo, js_hi = np.quantile(_bootstrap_jude_scores(samples, means), quantiles)
+    return float(lo), float(hi), float(js_lo), float(js_hi)

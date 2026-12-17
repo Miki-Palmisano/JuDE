@@ -22,6 +22,12 @@ Ogni voce contiene `pair_id`, `task_prompt` (o `task_file`), `reference_file`, `
 - `pair_gains.csv` e `gain_stats.csv` riportano le differenze tra i due sistemi e le relative statistiche, incluso il JuDE Score. `agreement.csv` misura la concordanza tra giudici sui guadagni di `mean` e `temporal`.
 - `flags.csv` conserva le preferenze espresse dai giudici, tra cui `better_overall`, indipendentemente da `mean`. `flags_summary.csv` riepiloga le contraddizioni gravi.
 
+## Bootstrap del JuDE Score
+
+Per la giuria (`jury`), JuDE estrae con reinserimento le coppie di report e ricalcola su ogni campione sia il guadagno medio sia il JuDE Score completo. Usa gli stessi campioni per entrambi, anche con `reps=1`. Con i valori predefiniti (`bootstrap=5000`, `alpha=0.05`, `seed=0`) il report mostra il 2,5° e il 97,5° percentile nella colonna `JS bootstrap 95%`.
+
+In `gain_stats.csv` e `res["gain_stats"]`, `js_ci_low_boot` e `js_ci_high_boot` delimitano l'intervallo del JuDE Score. `ci_low_boot` e `ci_high_boot` riguardano il guadagno medio. Servono almeno due coppie valide per dimensione. L'intervallo mostra quanto lo score dipende dalla scelta delle coppie e va interpretato con cautela su campioni piccoli.
+
 ## Repeatability Score (RS)
 
 Con `Evaluator(..., reps=3)` ogni giudice valuta tre volte ciascuna coppia in ciascun ordine. Aumentare `reps` può richiedere nuove chiamate. Questo esempio rianalizza i risultati salvati a partire dalla radice del progetto.
