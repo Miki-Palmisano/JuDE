@@ -16,7 +16,11 @@ Il prompt deve contenere `{TASK_PROMPT}`, `{ARTICLE_TEXT}`, `{REPORT_A}`, `{REPO
 Ogni voce contiene `pair_id`, `task_prompt` (o `task_file`), `reference_file`, `first_file` e `second_file`.
 
 ## Output (`results/`)
-`report.md`, `summary.json`, `scores_long.csv`, `pair_gains.csv`, `per_judge.csv`, `jury.csv`, `order_effects.csv`, `agreement.csv`, `flags.csv`.
+`run.stats()` o `jude.analyze("scripts/results")` rigenerano `report.md` e i CSV dalle valutazioni salvate, senza chiamare i modelli.
+
+- `scores_long.csv`, `scores.csv` e `summary.csv` riportano i punteggi a diversi livelli di dettaglio. `mean` è la media aritmetica delle dimensioni disponibili.
+- `pair_gains.csv` e `gain_stats.csv` riportano le differenze tra i due sistemi e le relative statistiche, incluso il JuDE Score. `agreement.csv` misura la concordanza tra giudici sui guadagni di `mean` e `temporal`.
+- `flags.csv` conserva le preferenze espresse dai giudici, tra cui `better_overall`, indipendentemente da `mean`. `flags_summary.csv` riepiloga le contraddizioni gravi.
 
 ## Note
 - Le chiamate ai provider usano le SDK ufficiali (`openai` con `AzureOpenAI`, `google-genai`) ma non sono state provate con API reali; il resto è testato con un provider finto (`pytest`).

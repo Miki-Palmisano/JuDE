@@ -1,4 +1,4 @@
-"""Analysis of a results folder: mean and overall per judge, the jury's scores and the gain statistics."""
+"""Analyse scores, gains and agreement for individual judges and the jury."""
 
 # Enables modern type annotations (e.g. `str | Path`, `list[str]`) on older Python versions too.
 from __future__ import annotations
@@ -20,9 +20,9 @@ from .tables import to_frames
 # Name of the "virtual judge" representing the mean of all real judges.
 JURY = "jury"
 # Dimensions on which the gain (second - first) is computed.
-GAIN_DIMS = ("overall", "mean", "temporal", "central", "language")
+GAIN_DIMS = ("mean", "temporal", "central", "language")
 # Dimensions on which agreement between judges is measured (subset of the above).
-AGREEMENT_DIMS = ("overall", "temporal")
+AGREEMENT_DIMS = ("mean", "temporal")
 
 # =============================================================================
 # 2. FORMATTING HELPERS FOR THE MARKDOWN REPORT
@@ -69,7 +69,7 @@ def _agreement(
 ) -> pd.DataFrame:
     """
     Measure how much the judges agree, for each pair of judges and for the dimensions in
-    ``AGREEMENT_DIMS`` (overall and temporal). A pair of judges is reported only if they share at
+    ``AGREEMENT_DIMS`` (mean and temporal). A pair of judges is reported only if they share at
     least 3 pairs with a valid gain. The jury is not included.
     :param gains: per-pair gains, with columns ``pair_id``, ``judge``, ``dimension``, ``gain``
     :param judges: names of the judges to compare
@@ -163,8 +163,8 @@ def analyze(
     :param cfg: run options; if None they are read from ``config.json`` in the folder
     :param judges: judge names; if None they are read from ``config.json``
     :return: dict of DataFrames:
-             ``scores`` (per pair, judge or jury, label: mean, overall, temporal),
-             ``summary`` (mean and overall averaged over pairs),
+             ``scores`` (per pair, judge or jury and label, one column per gain dimension),
+             ``summary`` (number of pairs and average of the per-pair means),
              ``gain_stats`` (gain statistics, discordance and JuDE Score per judge and dimension; the jury also has the
              bootstrap interval ``ci_low_boot`` / ``ci_high_boot``),
              ``agreement`` (agreement between judges),
@@ -203,7 +203,7 @@ def analyze(
     d = long[long["dimension"].isin(GAIN_DIMS)]
 
     # Average scores over presentation orders and repetitions; then `unstack`
-    # moves each dimension into its own column (overall, mean, temporal).
+    # moves each dimension into its own column.
     # `reindex` ensures all columns exist and follow the GAIN_DIMS order.
     per_judge = (d.groupby(["pair_id", "judge", "system", "dimension"])["score"].mean()
                  .unstack("dimension").reindex(columns=list(GAIN_DIMS)).reset_index())
@@ -222,7 +222,7 @@ def analyze(
     first, second = cfg.labels
 
     # For each dimension: pivot with systems as columns, take second - first,
-    # back to long format with a `dimension` column. The three tables are concatenated.
+    # back to long format with a `dimension` column and concatenate the tables.
     # Gain > 0 => the second system is rated better.
     gains = pd.concat([
         (scores.pivot(index=["pair_id", "judge"], columns="system", values=dim)
@@ -262,7 +262,7 @@ def analyze(
 
     gain_stats["judge"] = gain_stats["judge"].astype(order)
 
-    # Dimensions in descending alphabetical order: temporal, overall, mean.
+    # Sort dimensions in descending alphabetical order within each judge.
     gain_stats = gain_stats.sort_values(["judge", "dimension"], ascending=[True, False]).reset_index(drop=True)
     gains["judge"] = gains["judge"].astype(order)
     gains = gains.sort_values(["pair_id", "judge", "dimension"]).reset_index(drop=True)
@@ -272,7 +272,7 @@ def analyze(
     # ---------------------------------------------------------------------
     # `observed=True` avoids rows for category combinations absent from the data.
     summary = (scores.groupby(["judge", "system"], observed=True)
-               .agg(n_pairs=("pair_id", "nunique"), mean=("mean", "mean"), overall=("overall", "mean"))
+               .agg(n_pairs=("pair_id", "nunique"), mean=("mean", "mean"))
                .reset_index())
 
     # ---------------------------------------------------------------------
@@ -297,7 +297,7 @@ def analyze(
         f"- records: {len(records)} | judges: {', '.join(judges)} | labels: {cfg.labels[0]}, {cfg.labels[1]}\n"
         "- scores are averaged over presentation orders and repetitions; "
         f"`{JURY}` is the mean of the judges' scores (equal weights)\n"
-        "- `mean` and `overall` are computed in code from the four dimensions\n\n"
+        "- `mean` is the arithmetic mean of the available dimension scores\n\n"
         
         # Section 1: averages over pairs
         "## Average over pairs\n\n" + _md(summary)

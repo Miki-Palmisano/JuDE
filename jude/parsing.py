@@ -126,37 +126,8 @@ def extract_verdict(text: str) -> Verdict:
 
 
 # =============================================================================
-# 4. MEAN AND OVERALL COMPUTED IN CODE
+# 4. ARITHMETIC MEAN OF THE AVAILABLE SCORES
 # =============================================================================
-
-# Weights of the dimensions in OVERALL, as prescribed by the prompt (they sum to 1).
-OVERALL_WEIGHTS = {"factual_consistency": 0.30, "time_series_analysis": 0.30,
-                   "central_argument": 0.30, "language_quality": 0.10}
-
-
-def overall_from(
-        scores: ReportScores,
-        weights: dict[str, float] = OVERALL_WEIGHTS
-) -> float | None:
-    """
-    Compute OVERALL in code as the weighted mean of the four dimensions (0.30, 0.30, 0.30, 0.10).
-    Dimensions that are null are excluded and the remaining weights are renormalised, as the prompt
-    prescribes. The value written by the model is ignored.
-    :param scores: scores of one report
-    :param weights: weight of each dimension (default: the ones of the prompt)
-    :return: the overall score, or None if all the dimensions are null
-    """
-    # num = sum of weight * score; den = sum of the weights actually used.
-    num = den = 0.0
-    for k, wk in weights.items():
-        v = getattr(scores, k)
-        # Null dimensions are skipped: their weight does not enter the denominator.
-        if v is not None:
-            num += wk * v
-            den += wk
-    # Dividing by den renormalises the remaining weights; None if no dimension was scored.
-    return num / den if den else None
-
 
 def mean_from(scores: ReportScores) -> float | None:
     """

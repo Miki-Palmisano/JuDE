@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ..parsing import DIMS, ReportScores, overall_from, mean_from
+from ..parsing import DIMS, ReportScores, mean_from
 
 # =============================================================================
 # 1. CONSTANTS
@@ -19,7 +19,6 @@ DIM_LABEL = {
     "central_argument": "central",
     "language_quality": "language",
     "mean": "mean",
-    "overall": "overall",
 }
 
 # =============================================================================
@@ -58,16 +57,15 @@ def to_frames(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Turn the saved calls into two tidy tables, mapping each report back to its label.
-    ``mean`` and ``overall`` are computed in code from the four dimensions; the values written by
-    the model are ignored.
+    ``mean`` is the arithmetic mean of the available dimension scores.
     :param records: calls loaded with ``load_records`` (``job`` and parsed ``verdict``)
     :param systems: the two labels ``(first, second)``
     :return: a tuple of two DataFrames:
              - scores: one row per report, call and dimension (factual, temporal, central,
-               language, mean, overall), with the columns of the job, ``position``, ``system``,
+               language, mean), with the columns of the job, ``position``, ``system``,
                ``dimension`` and ``score`` (NaN if the dimension is null);
              - flags: one row per report and call, with ``major_contradictions``,
-             ``better_overall`` and ``better_temporal_analysis``
+               ``better_overall`` and ``better_temporal_analysis``
     """
     # srows -> rows of the scores table, frows -> rows of the flags table.
     srows, frows = [], []
@@ -91,10 +89,8 @@ def to_frames(
             # Scores of the four dimensions, read from the validated model.
             values = {k: getattr(sc, k) for k in DIMS}
 
-            # `mean` and `overall` are recomputed in code (the model's own values are ignored),
-            # so they are always consistent with the four dimensions.
+            # Compute the mean independently of the judge's preference.
             values["mean"] = mean_from(sc)
-            values["overall"] = overall_from(sc)
 
             # Long format: one row per dimension, with its short name.
             for k, x in values.items():
