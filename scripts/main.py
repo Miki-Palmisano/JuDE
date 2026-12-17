@@ -27,8 +27,10 @@ res = run.stats() # opzionale: restituisce dettagli statistici sulle valutazioni
 # s3 = 1 − 2^(−|mean_gain| / 0.5)
 # Se mean_gain * (prob_pos − 0.5) < 0, discordant è True e s2 vale 0.
 
+# Repeatability Score in res["repeatability"]. Per misurarlo imposta reps >= 2.
+# RS = 10 * 2^(-gmd / h). Puoi variare h con run.stats(h=1.0) senza nuove chiamate.
+
 #X Togliere Overall
-#X Coerenza tra ripetizioni
 #X Togliere leakage
 
 

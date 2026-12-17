@@ -46,16 +46,16 @@ class Run:
         # FIX: leftover files from earlier runs in the same folder are ignored.
         return load_run_records(self.out_dir)
 
-    def stats(self) -> dict:
+    def stats(self, *, h: float | None = None) -> dict:
         """
         Analyse the results saved in the folder (local, no calls to the models, no tokens used).
         Writes report.md and the CSV tables into the folder.
-        :return: the main tables: ``scores``, ``summary``, ``gain_stats``, ``agreement``,
+        :param h: override the Repeatability Score scale for this analysis only
+        :return: the main tables: ``scores``, ``summary``, ``gain_stats``, ``repeatability``, ``agreement``,
                  ``flags``, ``votes`` and ``temporal_votes`` (pandas DataFrames)
         :raises RuntimeError: if the folder has no successful calls
         """
-        # Options and judges are not passed: the analysis reads them from config.json in the folder.
-        return _analyze(self.out_dir)
+        return _analyze(self.out_dir, h=h)
 
     def __repr__(self) -> str:
         """
@@ -93,7 +93,7 @@ class Evaluator:
         Define the judges, the prompt and the options once; then use ``evaluate`` on any dataset.
         :param judges: the models that evaluate (e.g. ``AzureOpenAI`` and ``Gemini``), with unique names
         :param prompt: the evaluation prompt; if None, the default prompt is used
-        :param options: run options of :class:`RunConfig`: ``labels``, ``orders``, ``reps``,
+        :param options: run options of :class:`RunConfig`: ``labels``, ``orders``, ``reps``, ``h``,
                         ``concurrency``, ``max_retries``, ``bootstrap``, ``alpha``, ``seed``
         :raises ConfigError: if there are no judges, the judge names repeat or an option is invalid
         """

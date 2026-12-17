@@ -1,10 +1,24 @@
-"""Summary statistics of a vector of per-pair gains (second system minus first)."""
+"""Statistics for per-pair gains and repeated scores."""
 
 # Enables modern type annotations (e.g. `tuple[float, float]`) on older Python versions.
 from __future__ import annotations
 
 import numpy as np
 from scipy import stats
+
+
+def gini_mean_difference(x) -> float:
+    """Mean absolute difference over all distinct pairs of valid repetitions."""
+    a = np.asarray(x, dtype=float)
+    a = np.sort(a[~np.isnan(a)])
+    n = len(a)
+    if n < 2:
+        return np.nan
+
+    # Each gap in sorted order contributes to i * (n - i) pairs.
+    # Summing the weighted gaps avoids building a quadratic distance matrix.
+    i = np.arange(1, n)
+    return float(np.dot(np.diff(a), i * (n - i)) / (n * (n - 1) / 2))
 
 # =============================================================================
 # 1. DESCRIPTIVE STATISTICS AND TESTS ON THE GAINS

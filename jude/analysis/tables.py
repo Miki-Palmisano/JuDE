@@ -63,7 +63,7 @@ def to_frames(
     :return: a tuple of two DataFrames:
              - scores: one row per report, call and dimension (factual, temporal, central,
                language, mean), with the columns of the job, ``position``, ``system``,
-               ``dimension`` and ``score`` (NaN if the dimension is null);
+               ``dimension``, ``score`` (NaN if the dimension is null) and ``prompt_corrected``;
              - flags: one row per report and call, with ``major_contradictions``,
                ``better_overall`` and ``better_temporal_analysis``
     """
@@ -94,7 +94,8 @@ def to_frames(
 
             # Long format: one row per dimension, with its short name.
             for k, x in values.items():
-                srows.append({**base, "dimension": DIM_LABEL[k], "score": x})
+                srows.append({**base, "dimension": DIM_LABEL[k], "score": x,
+                              "prompt_corrected": rec.get("prompt_corrected", False)})
 
             frows.append({**base, "major_contradictions": sc.major_contradictions})
 

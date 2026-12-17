@@ -252,6 +252,9 @@ def run_job(
             # The write is outside the try, so a disk error is raised instead of being
             # mistaken for a network error and causing new (paid) calls to the model.
             record.update(raw_text=resp.text, verdict=verdict.model_dump(), usage=resp.usage, error=None)
+            # A parse retry adds instructions, so its score is not a repeat of the original input.
+            if note:
+                record["prompt_corrected"] = True
             _write(path, record)
             return {"status": "ok", "usage": resp.usage, "tries": attempt + 1, "error": None,
                 "seconds": time.monotonic() - t0}

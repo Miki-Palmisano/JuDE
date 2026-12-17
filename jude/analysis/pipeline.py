@@ -14,7 +14,7 @@ from scipy import stats
 
 from ..config import RunConfig
 from ..runner import load_run_records
-from .stats_utils import bootstrap_ci, summarize
+from .stats_utils import bootstrap_ci, gini_mean_difference, summarize
 from .tables import to_frames
 
 # Name of the "virtual judge" representing the mean of all real judges.
@@ -60,8 +60,23 @@ def _md(df: pd.DataFrame) -> str:
     return "\n".join(lines) + "\n"
 
 # =============================================================================
-# 3. AGREEMENT BETWEEN JUDGES
+# 3. REPEATABILITY WITHIN JUDGES AND AGREEMENT BETWEEN JUDGES
 # =============================================================================
+
+def _repeatability(long: pd.DataFrame, h: float) -> pd.DataFrame:
+    """Measure numerical stability within each judge, system and dimension."""
+    keys = ["judge", "system", "dimension"]
+    groups = keys + ["pair_id", "order"]
+    # A repetition counts only once. Never compare scores from different orders.
+    scores = long.drop_duplicates(groups + ["rep"])
+    gmd = scores.groupby(groups, sort=False)["score"].agg(gini_mean_difference)
+
+    # Count and average valid groups equally, irrespective of how many reps survived.
+    table = gmd.groupby(level=keys, sort=False).agg(n_valid="count", gmd="mean").reset_index()
+    table["h"] = h
+    table["repeatability_score"] = 10 * np.exp2(-table["gmd"] / h)
+    return table
+
 
 def _agreement(
         gains: pd.DataFrame,
@@ -152,7 +167,9 @@ def _flags(flags: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFram
 def analyze(
         out_dir: str | Path,
         cfg: RunConfig | None = None,
-        judges: list[str] | None = None
+        judges: list[str] | None = None,
+        *,
+        h: float | None = None
 ) -> dict:
     """
     Analyse a results folder (local, no calls to the models, no tokens used). For each pair, judge
@@ -162,11 +179,13 @@ def analyze(
     :param out_dir: results folder created by ``Evaluator.evaluate``
     :param cfg: run options; if None they are read from ``config.json`` in the folder
     :param judges: judge names; if None they are read from ``config.json``
+    :param h: positive, finite Repeatability Score scale, overriding the saved value (default 1.0)
     :return: dict of DataFrames:
              ``scores`` (per pair, judge or jury and label, one column per gain dimension),
              ``summary`` (number of pairs and average of the per-pair means),
              ``gain_stats`` (gain statistics, discordance and JuDE Score per judge and dimension; the jury also has the
              bootstrap interval ``ci_low_boot`` / ``ci_high_boot``),
+             ``repeatability`` (valid group count, mean GMD, h and RS per judge, system and dimension),
              ``agreement`` (agreement between judges),
              ``flags`` (contradictions and leakage), ``votes`` (``better_overall`` counts),
              and ``temporal_votes`` (``better_temporal_analysis`` counts)
@@ -184,6 +203,9 @@ def analyze(
         cfg = cfg or RunConfig.model_validate(meta["options"])
         judges = judges or [j["name"] for j in meta["judges"]]
 
+    if h is not None:
+        cfg = RunConfig.model_validate({**cfg.model_dump(), "h": h})
+
     # Load successful calls only.
     records = load_run_records(out)
     if not records:
@@ -195,6 +217,10 @@ def analyze(
     # `long`: one score per row (pair_id, judge, system, dimension, score, ...)
     # `flags`: the judges' warnings (contradictions, leakage, verdict).
     long, flags = to_frames(records, cfg.labels)
+    # Keep corrected responses in the other statistics, but compare only identical inputs for RS.
+    corrected = long.pop("prompt_corrected")
+    rs_scores = long.assign(score=long["score"].mask(corrected)) if corrected.any() else long
+    repeatability = _repeatability(rs_scores, cfg.h)
 
     # Keep only judges actually present in the data (preserving config order).
     judges = [j for j in judges if j in set(long["judge"])]
@@ -284,6 +310,7 @@ def analyze(
     summary.to_csv(out / "summary.csv", index=False)  # means over all pairs
     gains.to_csv(out / "pair_gains.csv", index=False)  # gain per pair
     gain_stats.to_csv(out / "gain_stats.csv", index=False)  # gain statistics
+    repeatability.to_csv(out / "repeatability.csv", index=False)
     agreement.to_csv(out / "agreement.csv", index=False)  # agreement between judges
     flags.to_csv(out / "flags.csv", index=False)  # raw flags
     flag_summary.to_csv(out / "flags_summary.csv", index=False)  # summarised flags
@@ -313,11 +340,20 @@ def analyze(
         "The score is zero in that case, when mean_gain is zero or when sign_p is 1. "
         "It requires at least two valid pairs.\n\n"
           
-        # Section 3: agreement between judges (or a message if there is not enough data)
-        "## Agreement between judges (gain per pair)\n\n"
+        # Section 3: repeatability of each judge on identical inputs
+        "## Repeatability Score (RS)\n\n"
+        f"RS = 10 × 2^(−GMD / h), with h = {cfg.h}. Identical scores give 10. "
+        "Each pair and order with at least two valid scores on the original prompt counts once in `n_valid`. "
+        "`gmd` averages the within-group absolute differences in score points.\n\n"
+        + (_md(repeatability.drop(columns="h")) if repeatability["n_valid"].any() else
+           f"Unavailable (reps={cfg.reps}). No group has two valid repetitions.\n")
+        + "\nFull results in `repeatability.csv`.\n"
+
+        # Section 4: agreement between judges (or a message if there is not enough data)
+        + "\n## Agreement between judges (gain per pair)\n\n"
         + (_md(agreement) if len(agreement) else "not enough judges or pairs (needs 2 judges, 3 pairs)\n")
 
-        # Section 4: flags and votes
+        # Section 5: flags and votes
         + "\n## Judges' flags\n\n" + _md(flag_summary)
         + "\n`better_overall` votes per judge:\n\n" + _md(votes)
         + "\n`better_temporal_analysis` votes per judge:\n\n" + _md(temporal_votes)
@@ -329,6 +365,6 @@ def analyze(
     # ---------------------------------------------------------------------
     # 5j. Return value: the main DataFrames, for use in a notebook or other code
     # ---------------------------------------------------------------------
-    return {"scores": scores, "summary": summary, "gain_stats": gain_stats,
+    return {"scores": scores, "summary": summary, "gain_stats": gain_stats, "repeatability": repeatability,
             "agreement": agreement, "flags": flag_summary, "votes": votes,
             "temporal_votes": temporal_votes}

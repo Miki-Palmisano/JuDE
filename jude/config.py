@@ -32,6 +32,9 @@ class RunConfig(BaseModel):
     # Repetitions of each call (same pair, judge and order), to average out the judges' randomness.
     reps: int = 1
 
+    # Mean Gini difference in score points at which the Repeatability Score halves.
+    h: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+
     # Maximum number of calls to the models running at the same time.
     concurrency: int = 4
 
